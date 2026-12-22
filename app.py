@@ -4,7 +4,7 @@ Registre des Timbres Fiscaux — Application Flask
 
 INTÉGRITÉ DU REGISTRE :
   Les opérations sensibles (suppression, annulation, modification) sont
-  accessibles via la page /admin (mot de passe requis).
+  accessibles via la page /admin (déverrouillée par trois clics sur la Marianne du bandeau).
   Elles peuvent aussi être effectuées manuellement dans les fichiers JSON :
     - Suppression   : retirer le bloc du timbre dans timbres_{année}.json
                       + supprimer le PDF correspondant dans data/pdfs/
@@ -38,7 +38,6 @@ JUSTIF_FILE = DATA_DIR   / "justificatifs.json"
 # ---------------------------------------------------------------------------
 MONTANT_TIMBRE  = 50.0
 SEUIL_ALERTE    = 5
-ADMIN_PASSWORD  = "ACTIA1"
 
 # ---------------------------------------------------------------------------
 # Flask
@@ -258,6 +257,36 @@ def extraire_date(text: str) -> str | None:
     return _chercher(text)
 
 
+# Format timbres.impots.gouv.fr constaté fin 2026 : pied de page « Page X sur Y
+# timbres.impots.gouv.fr », et justificatif multi-pages qui répète le numéro de
+# chaque timbre. La présence d'un numéro ne suffit donc plus à identifier un timbre.
+_RE_DATE_ACHAT   = re.compile(r"date\s+d.achat\s*:?\s*(\d{2}/\d{2}/20\d{2})", re.IGNORECASE)
+_RE_PIED_PAGE    = re.compile(r"page\s+\d+\s+sur\s+\d+\s+timbres\.impots\.gouv\.fr", re.IGNORECASE)
+_RE_FICHE_TIMBRE = re.compile(r"timbre\s+acheté\s+pour|date\s+de\s+fin\s+de\s+validité", re.IGNORECASE)
+
+
+def extraire_date_achat(textes: list[str]) -> str | None:
+    """Date d'achat d'un lot : libellé « Date d'achat » sur n'importe quelle page,
+    sinon date trouvée sur la première page du justificatif (ancien format)."""
+    for text in textes:
+        m = _RE_DATE_ACHAT.search(text)
+        if m:
+            d = extraire_date(m.group(1))
+            if d:
+                return d
+    for text in textes:
+        if "JUSTIFICATIF DE PAIEMENT" in text.upper():
+            return extraire_date(text)
+    return None
+
+
+def est_suite_justificatif(text: str) -> bool:
+    """Vrai si une page placée après un début de justificatif en est la suite."""
+    if _RE_PIED_PAGE.search(text):
+        return not _RE_FICHE_TIMBRE.search(text)
+    return not extraire_numero(text)  # ancien format
+
+
 # ---------------------------------------------------------------------------
 # Port disponible
 # ---------------------------------------------------------------------------
@@ -273,6 +302,52 @@ def trouver_port(port_base: int = 5000, tentatives: int = 10) -> int:
 # ---------------------------------------------------------------------------
 # Template de base
 # ---------------------------------------------------------------------------
+
+# Image du bandeau, intégrée au code pour rester dans l'exécutable unique
+MARIANNE = (
+    "data:image/png;base64,"
+    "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"
+    "/wHQ1lCnXYGh/AAAAABJRU5ErkJggg=="
+)
+app.jinja_env.globals["MARIANNE"] = MARIANNE
 
 _BASE = r"""<!DOCTYPE html>
 <html lang="fr">
@@ -294,6 +369,8 @@ body{font-family:'EB Garamond',Georgia,serif;background:var(--fond);color:#2c2c2
 /* ── NAV ── */
 nav{background:linear-gradient(135deg,var(--marine),var(--marine2));border-bottom:3px solid var(--or);
     padding:0 2rem;display:flex;align-items:center;gap:2rem;height:58px}
+.nav-marianne{border:none;background:none;padding:0;margin-right:-1.2rem;cursor:default;flex:none;line-height:0}
+.nav-marianne img{width:40px;height:40px;border-radius:4px;user-select:none}
 .nav-brand{font-size:1.25rem;font-weight:700;color:var(--creme);text-decoration:none;white-space:nowrap;letter-spacing:.03em}
 .nav-brand span{color:var(--or)}
 .nav-links{display:flex;flex:1}
@@ -437,13 +514,16 @@ select:focus{outline:none;border-color:var(--or)}
 </head>
 <body>
 <nav>
+  <form method="post" action="/admin/deverrouiller" id="form-marianne">
+    <button type="button" class="nav-marianne" id="marianne"><img src="{{ MARIANNE }}" alt="Marianne" draggable="false"></button>
+  </form>
   <a href="/" class="nav-brand">⚖ Timbres <span>Fiscaux</span></a>
   <div class="nav-links">
     <a href="/" class="{{ 'active' if active=='db' else '' }}">Tableau de bord</a>
     <a href="/disponibles" class="{{ 'active' if active=='dispo' else '' }}">Disponibles</a>
     <a href="/historique" class="{{ 'active' if active=='hist' else '' }}">Historique</a>
     <a href="/justificatifs" class="{{ 'active' if active=='justif' else '' }}">Justificatifs</a>
-    <a href="/admin" class="{{ 'active' if active=='admin' else '' }}">⚙ Administration</a>
+    {% if active=='admin' %}<a href="/admin" class="active">⚙ Administration</a>{% endif %}
   </div>
   <div class="nav-right">
     <a href="/export-excel" class="btn-excel">⬇ Excel</a>
@@ -470,6 +550,16 @@ select:focus{outline:none;border-color:var(--or)}
   </div>
 </div>
 <script>
+// Trois clics consécutifs (moins de 600 ms entre deux clics) ouvrent l'administration
+(function() {
+  let clics = 0, dernier = 0;
+  document.getElementById('marianne').addEventListener('click', function() {
+    const t = Date.now();
+    clics = (t - dernier < 600) ? clics + 1 : 1;
+    dernier = t;
+    if (clics === 3) document.getElementById('form-marianne').submit();
+  });
+})();
 function ouvrirPdf(url, titre) {
   document.getElementById('modal-frame').src = url;
   document.getElementById('modal-title').textContent = titre;
@@ -612,13 +702,10 @@ def import_lot():
     try:
         reader = PdfReader(pdf_file.stream)
 
-        # ── Extraction automatique de la date depuis le justificatif ──────────
-        date_achat_pdf = None
-        for page in reader.pages:
-            text = page.extract_text() or ""
-            if "JUSTIFICATIF DE PAIEMENT" in text.upper():
-                date_achat_pdf = extraire_date(text)
-                break  # une seule page justificatif suffit
+        textes = [page.extract_text() or "" for page in reader.pages]
+
+        # ── Extraction automatique de la date d'achat ─────────────────────────
+        date_achat_pdf = extraire_date_achat(textes)
 
         # Priorité : date extraite du PDF > date saisie manuellement
         date_achat_final = date_achat_pdf or date_achat
@@ -632,7 +719,7 @@ def import_lot():
         date_achat = date_achat_final
         year   = int(date_achat[:4])
         existing  = load_year(year)
-        start_idx = len(existing)
+        numeros_connus = {t["numero"] for t in load_all()}
 
         # Sous-dossiers par année
         year_pdf_dir    = PDF_DIR    / str(year)
@@ -644,6 +731,7 @@ def import_lot():
         justif_n = len([j for j in load_justificatifs() if j["date_achat"] == date_achat])
 
         nouveaux      = []
+        doublons      = []
         justif_writer = None  # PdfWriter en cours pour le justificatif multi-pages
 
         def _finaliser_justificatif():
@@ -659,8 +747,7 @@ def import_lot():
             save_justificatifs(justifs)
             justif_writer = None
 
-        for page in reader.pages:
-            text   = page.extract_text() or ""
+        for page, text in zip(reader.pages, textes):
             numero = extraire_numero(text)
 
             if "JUSTIFICATIF DE PAIEMENT" in text.upper():
@@ -670,8 +757,7 @@ def import_lot():
                 justif_writer.add_page(page)
                 continue
 
-            if justif_writer is not None and not numero:
-                # Page suivante sans numéro → suite du justificatif multi-pages
+            if justif_writer is not None and est_suite_justificatif(text):
                 justif_writer.add_page(page)
                 continue
 
@@ -680,6 +766,11 @@ def import_lot():
 
             if not numero:
                 continue  # page sans numéro de timbre reconnu (couverture, récap…)
+
+            if numero in numeros_connus:
+                doublons.append(numero)
+                continue  # un même timbre ne doit jamais figurer deux fois au registre
+            numeros_connus.add(numero)
 
             pdf_rel, pdf_path = _new_pdf_path(year_pdf_dir, date_achat, numero)
             writer = PdfWriter()
@@ -703,6 +794,9 @@ def import_lot():
         existing.extend(nouveaux)
         save_year(year, existing)
         flash(f"✓ {len(nouveaux)} timbre(s) importé(s) avec succès ({year}).", "success")
+        if doublons:
+            flash(f"⚠ {len(doublons)} timbre(s) ignoré(s) car déjà présent(s) au registre : "
+                  f"{', '.join(doublons)}.", "error")
 
     except Exception as exc:
         flash(f"Erreur lors de l'import : {exc}", "error")
@@ -1134,48 +1228,26 @@ def export_excel():
 
 
 # ---------------------------------------------------------------------------
-# PAGE 5 — ADMINISTRATION (mot de passe requis à chaque visite)
+# PAGE 5 — ADMINISTRATION (trois clics sur la Marianne à chaque visite)
 # ---------------------------------------------------------------------------
 
-@app.route("/admin", methods=["GET", "POST"])
-def admin():
-    # Le mot de passe est exigé à chaque chargement de la page.
-    # Un GET efface toujours la session et affiche le formulaire.
-    # Un POST avec le bon mot de passe affiche le contenu admin.
-    erreur = ""
-    if request.method == "GET":
-        # Effacer la session uniquement si l'utilisateur vient d'une page
-        # extérieure à l'administration (navigation "aller-retour").
-        # Si le Referer provient d'une URL admin (après une action interne),
-        # la session est conservée pour éviter de redemander le mot de passe
-        # après chaque modification.
-        referer = request.headers.get("Referer", "")
-        if "/admin" not in referer:
-            session.pop("admin", None)
-    elif request.method == "POST" and "password" in request.form:
-        if request.form["password"] == ADMIN_PASSWORD:
-            session["admin"] = True  # autorise les sous-actions POST
-        else:
-            erreur = "Mot de passe incorrect."
+@app.route("/admin/deverrouiller", methods=["POST"])
+def admin_deverrouiller():
+    session["admin"] = True           # autorise les sous-actions POST
+    session["admin_entree"] = True    # autorise la première ouverture de la page
+    return redirect(url_for("admin"))
 
-    if not session.get("admin") or erreur:
+
+@app.route("/admin")
+def admin():
+    # L'accès se reverrouille dès que l'on revient d'une page extérieure à
+    # l'administration ; il est conservé après une action interne (Referer admin).
+    entree = session.pop("admin_entree", False)
+    if not entree and "/admin" not in request.headers.get("Referer", ""):
         session.pop("admin", None)
-        content = f"""
-<div style="max-width:380px;margin:4rem auto">
-  <div class="card">
-    <h2 style="margin-bottom:1.2rem">⚙ Administration</h2>
-    {"<div class='alert alert-error'>" + erreur + "</div>" if erreur else ""}
-    <form method="post">
-      <div class="form-row">
-        <label for="pw">Mot de passe</label>
-        <input type="password" id="pw" name="password" autofocus required
-               placeholder="••••••••" style="max-width:100%">
-      </div>
-      <button type="submit" class="btn" style="width:100%">Accéder</button>
-    </form>
-  </div>
-</div>"""
-        return render_page("Administration", "admin", content)
+
+    if not session.get("admin"):
+        return redirect(url_for("dashboard"))
 
     annee_param = request.args.get("annee", "toutes")
     statut_param = request.args.get("statut", "tous")
@@ -1380,7 +1452,7 @@ def admin_modifier_dossier():
 @app.route("/admin/lock")
 def admin_lock():
     session.pop("admin", None)
-    return redirect(url_for("admin"))
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/admin/remettre-disponible", methods=["POST"])
