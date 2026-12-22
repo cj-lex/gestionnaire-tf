@@ -1,0 +1,50 @@
+name: Compiler l'exécutable Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compiler:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Compiler avec build.bat
+        shell: cmd
+        run: build.bat < nul
+
+      # Le chemin réseau est fixé dans app.py : on simule le partage sur la machine
+      - name: Démarrer l'exécutable et vérifier qu'il répond
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory C:\COMMUN\GESTION-TF | Out-Null
+          New-SmbShare -Name COMMUN -Path C:\COMMUN -FullAccess "$env:COMPUTERNAME\$env:USERNAME" | Out-Null
+          Add-Content C:\Windows\System32\drivers\etc\hosts "`n127.0.0.1 SERVEUR"
+          New-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0 -Name BackConnectionHostNames -PropertyType MultiString -Value SERVEUR -Force | Out-Null
+          if (-not (Test-Path \\SERVEUR\COMMUN\GESTION-TF)) { throw "Partage simulé inaccessible" }
+          Start-Process dist\timbres-fiscaux.exe
+          foreach ($i in 1..30) {
+            Start-Sleep 2
+            try { $r = Invoke-WebRequest http://localhost:5000/ -TimeoutSec 5; break } catch { }
+          }
+          Stop-Process -Name timbres-fiscaux -Force -ErrorAction SilentlyContinue
+          if (-not $r -or $r.Content -notmatch "Tableau de bord") { throw "L'application ne répond pas" }
+          Write-Host "Application démarrée : HTTP $($r.StatusCode)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timbres-fiscaux
+          path: dist/timbres-fiscaux.exe
+          if-no-files-found: error
+          retention-days: 90
