@@ -28,11 +28,17 @@ echo.
 :: 2. Installation des dependances
 echo   Installation des dependances...
 echo   (flask, pypdf, openpyxl, pyinstaller)
-pip install flask pypdf openpyxl pyinstaller --quiet
+python -m pip --version >nul 2>&1
+if errorlevel 1 (
+    echo   pip absent : installation de pip...
+    python -m ensurepip --upgrade
+)
+python -m pip install --upgrade flask pypdf openpyxl pyinstaller --quiet
 if errorlevel 1 (
     echo.
     echo   ERREUR : L'installation des dependances a echoue.
-    echo   Verifiez votre connexion Internet.
+    echo   Consultez le message ci-dessus pour le detail.
+    echo   Causes possibles : connexion Internet, proxy, droits d'installation.
     echo.
     pause
     exit /b 1
@@ -42,7 +48,7 @@ echo.
 
 :: 3. Compilation PyInstaller
 echo   Compilation en cours (1-2 minutes)...
-pyinstaller --onefile --noconsole --name timbres-fiscaux app.py
+python -m PyInstaller --onefile --noconsole --name timbres-fiscaux app.py
 if errorlevel 1 (
     echo.
     echo   ERREUR : La compilation PyInstaller a echoue.
