@@ -27,14 +27,27 @@ Compilée en `.exe` autonome (PyInstaller) — aucune installation requise sur l
 
 ---
 
-## 2. Compilation du `.exe` (opération unique)
+## 2. Obtenir le `.exe`
 
-### Prérequis (sur le poste de compilation uniquement)
+### Méthode recommandée : téléchargement depuis GitHub
+
+L'exécutable est compilé automatiquement sous Windows à chaque mise à jour de `main`.
+Aucune installation de Python n'est nécessaire.
+
+1. Se connecter à GitHub et ouvrir l'onglet **Actions** du dépôt.
+2. Choisir **Compiler l'exécutable Windows**, puis la dernière exécution réussie sur `main`.
+3. En bas de page, sous **Artifacts**, télécharger **timbres-fiscaux** et décompresser le `.zip`.
+
+Le fichier est conservé 90 jours. Pour en produire un nouveau : bouton **Run workflow**.
+
+### Méthode de secours : compilation sur un poste
+
+#### Prérequis (sur le poste de compilation uniquement)
 
 - [Python 3.10 ou supérieur](https://www.python.org/downloads/)
   **Important :** cocher **"Add Python to PATH"** pendant l'installation.
 
-### Procédure
+#### Procédure
 
 1. Copier `app.py` et `build.bat` dans un même dossier sur votre poste.
 2. Double-cliquer sur **`build.bat`**.
