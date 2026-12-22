@@ -170,5 +170,8 @@ xcopy /E /I /Y "\\SERVEUR\COMMUN\GESTION-TF\data" "D:\Sauvegardes\timbres-data"
 | **Historique** | Attributions regroupées par lot, filtrable par année et par recherche texte, visualisation PDF en modal |
 | **Export Excel** | Fichier `.xlsx` avec un onglet par année, mise en forme complète |
 
+L'import reconnaît l'ancien format des timbres et celui de timbres.impots.gouv.fr (fin 2026, justificatif multi-pages).
+Un numéro de timbre déjà présent au registre est ignoré à l'import et signalé à l'écran.
+
 Alerte automatique si le stock disponible est ≤ 5 timbres.
 Les PDFs des timbres ne sont accessibles (lecture + téléchargement) qu'**après attribution** (HTTP 403 sinon).

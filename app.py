@@ -258,6 +258,36 @@ def extraire_date(text: str) -> str | None:
     return _chercher(text)
 
 
+# Format timbres.impots.gouv.fr constaté fin 2026 : pied de page « Page X sur Y
+# timbres.impots.gouv.fr », et justificatif multi-pages qui répète le numéro de
+# chaque timbre. La présence d'un numéro ne suffit donc plus à identifier un timbre.
+_RE_DATE_ACHAT   = re.compile(r"date\s+d.achat\s*:?\s*(\d{2}/\d{2}/20\d{2})", re.IGNORECASE)
+_RE_PIED_PAGE    = re.compile(r"page\s+\d+\s+sur\s+\d+\s+timbres\.impots\.gouv\.fr", re.IGNORECASE)
+_RE_FICHE_TIMBRE = re.compile(r"timbre\s+acheté\s+pour|date\s+de\s+fin\s+de\s+validité", re.IGNORECASE)
+
+
+def extraire_date_achat(textes: list[str]) -> str | None:
+    """Date d'achat d'un lot : libellé « Date d'achat » sur n'importe quelle page,
+    sinon date trouvée sur la première page du justificatif (ancien format)."""
+    for text in textes:
+        m = _RE_DATE_ACHAT.search(text)
+        if m:
+            d = extraire_date(m.group(1))
+            if d:
+                return d
+    for text in textes:
+        if "JUSTIFICATIF DE PAIEMENT" in text.upper():
+            return extraire_date(text)
+    return None
+
+
+def est_suite_justificatif(text: str) -> bool:
+    """Vrai si une page placée après un début de justificatif en est la suite."""
+    if _RE_PIED_PAGE.search(text):
+        return not _RE_FICHE_TIMBRE.search(text)
+    return not extraire_numero(text)  # ancien format
+
+
 # ---------------------------------------------------------------------------
 # Port disponible
 # ---------------------------------------------------------------------------
@@ -612,13 +642,10 @@ def import_lot():
     try:
         reader = PdfReader(pdf_file.stream)
 
-        # ── Extraction automatique de la date depuis le justificatif ──────────
-        date_achat_pdf = None
-        for page in reader.pages:
-            text = page.extract_text() or ""
-            if "JUSTIFICATIF DE PAIEMENT" in text.upper():
-                date_achat_pdf = extraire_date(text)
-                break  # une seule page justificatif suffit
+        textes = [page.extract_text() or "" for page in reader.pages]
+
+        # ── Extraction automatique de la date d'achat ─────────────────────────
+        date_achat_pdf = extraire_date_achat(textes)
 
         # Priorité : date extraite du PDF > date saisie manuellement
         date_achat_final = date_achat_pdf or date_achat
@@ -632,7 +659,7 @@ def import_lot():
         date_achat = date_achat_final
         year   = int(date_achat[:4])
         existing  = load_year(year)
-        start_idx = len(existing)
+        numeros_connus = {t["numero"] for t in load_all()}
 
         # Sous-dossiers par année
         year_pdf_dir    = PDF_DIR    / str(year)
@@ -644,6 +671,7 @@ def import_lot():
         justif_n = len([j for j in load_justificatifs() if j["date_achat"] == date_achat])
 
         nouveaux      = []
+        doublons      = []
         justif_writer = None  # PdfWriter en cours pour le justificatif multi-pages
 
         def _finaliser_justificatif():
@@ -659,8 +687,7 @@ def import_lot():
             save_justificatifs(justifs)
             justif_writer = None
 
-        for page in reader.pages:
-            text   = page.extract_text() or ""
+        for page, text in zip(reader.pages, textes):
             numero = extraire_numero(text)
 
             if "JUSTIFICATIF DE PAIEMENT" in text.upper():
@@ -670,8 +697,7 @@ def import_lot():
                 justif_writer.add_page(page)
                 continue
 
-            if justif_writer is not None and not numero:
-                # Page suivante sans numéro → suite du justificatif multi-pages
+            if justif_writer is not None and est_suite_justificatif(text):
                 justif_writer.add_page(page)
                 continue
 
@@ -680,6 +706,11 @@ def import_lot():
 
             if not numero:
                 continue  # page sans numéro de timbre reconnu (couverture, récap…)
+
+            if numero in numeros_connus:
+                doublons.append(numero)
+                continue  # un même timbre ne doit jamais figurer deux fois au registre
+            numeros_connus.add(numero)
 
             pdf_rel, pdf_path = _new_pdf_path(year_pdf_dir, date_achat, numero)
             writer = PdfWriter()
@@ -703,6 +734,9 @@ def import_lot():
         existing.extend(nouveaux)
         save_year(year, existing)
         flash(f"✓ {len(nouveaux)} timbre(s) importé(s) avec succès ({year}).", "success")
+        if doublons:
+            flash(f"⚠ {len(doublons)} timbre(s) ignoré(s) car déjà présent(s) au registre : "
+                  f"{', '.join(doublons)}.", "error")
 
     except Exception as exc:
         flash(f"Erreur lors de l'import : {exc}", "error")
